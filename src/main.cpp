@@ -4,11 +4,11 @@
 #include <windows.h>
 #endif
 
-#include <algorithm>
 #include <iostream>
 #include <string>
 #include <vector>
 
+#include "Arena.hpp"
 #include "CommandParser.hpp"
 
 int main() {
@@ -17,37 +17,30 @@ int main() {
     SetConsoleCP(CP_UTF8);
 #endif
 
-    int boss_hp = 100;
+    Arena arena;
+    arena.addTarget("boss_1", 100);
+    arena.addTarget("goblin_1", 40);
 
     std::vector<std::string> incoming_packets = {
         "ATTACK boss_1 35",
-        "ATTACK boss_1 -999",      // читерский урон -> отклонить
+        "ATTACK goblin_1 50",
+        "ATTACK dragon 10",        // цели нет -> должно вернуть ERR unknown target
         "HEAL boss_1 20",
-        "ATTACK boss_1 50abc",     // мусор в числе -> отклонить
-        "DANCE boss_1 10",         // неизвестная команда -> отклонить
-    "ATTACK boss_1 90"
+        "ATTACK boss_1 -999"       // битый пакет -> отсечётся парсером
     };
 
-    std::cout << "=== MINI-ARENA v0.1 | Босс HP: " << boss_hp << " ===\n\n";
+    std::cout << "=== MINI-ARENA v0.1 (Multi-Target) ===\n\n";
 
     for (const auto& packet : incoming_packets) {
         auto cmd = parseCommand(packet);
         if (!cmd) {
-            std::cout << "[ОТКЛОНЕНО] Битый пакет: \"" << packet << "\"\n";
+            std::cout << "[PARSER ERR] Битый пакет: \"" << packet << "\"\n";
             continue;
         }
 
-        if (cmd->action == "ATTACK") {
-            boss_hp = std::max(0, boss_hp - cmd->value);
-            std::cout << "[УДАР] " << cmd->target << " получил " << cmd->value
-                      << " урона (HP: " << boss_hp << ")\n";
-        } else if (cmd->action == "HEAL") {
-            boss_hp += cmd->value;
-            std::cout << "[ХИЛ]  " << cmd->target << " восстановил " << cmd->value
-                      << " HP (HP: " << boss_hp << ")\n";
-        }
+        std::string response = arena.execute(*cmd);
+        std::cout << "[SERVER] " << response << "\n";
     }
 
-    std::cout << "\nИтог боя: " << (boss_hp == 0 ? "БОСС ПОВЕРЖЕН!" : "Босс выжил.") << "\n";
     return 0;
 }
