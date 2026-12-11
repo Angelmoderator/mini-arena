@@ -11,7 +11,7 @@ private:
     std::unordered_map<std::string, int> targets_;
 
 public:
-    void addTarget(const std::string& name, int hp) {
+  void addTarget(const std::string& name, int hp) {
         targets_[name] = hp;
     }
 
