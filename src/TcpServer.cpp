@@ -20,7 +20,7 @@ bool TcpServer::setupSocket(){
 
   if (server_fd_ < 0) {
     int err = errno;
-    std::cerr << "Socket error: " << err << " - " << std::strerror(err) << std::endl;
+    std::cerr << "Socket error: " << err << " - " << std::strerror(err) << std::endl; 
     return false;
   }
 
@@ -29,6 +29,7 @@ bool TcpServer::setupSocket(){
     int err = errno;
     std::cerr << "setsockopt error: " << err << " - " << std::strerror(err) << '\n';
     close(server_fd_);
+    server_fd_ = -1;
     return false;
   }
 
@@ -42,6 +43,7 @@ bool TcpServer::setupSocket(){
     int err = errno;
     std::cerr << "Bind error: " << err << " - " << std::strerror(err) << std::endl;
     close(server_fd_);
+    server_fd_ = -1;
     return false;
   }
 
@@ -49,6 +51,7 @@ bool TcpServer::setupSocket(){
     int err = errno;
     std::cerr << "Listen error: " << err << " - " << std::strerror(err) << std::endl;
     close(server_fd_);
+    server_fd_ = -1;
     return false;
   }
   std::cout << "Жду подключения на порту " << port_ << "\n";
@@ -69,9 +72,15 @@ void TcpServer::run(){
 }
 
 void TcpServer::handleClient(int client_fd){
-     while(true){
+
+    std::string in_buffer;
+    bool client_alive = true;
+
+
+    while(client_alive){
 
       char buffer[1024];
+      
       ssize_t rec = recv(client_fd, buffer, sizeof(buffer), 0);
       if (rec == 0){
         std::cout << "Клиент отключился\n";
@@ -83,30 +92,46 @@ void TcpServer::handleClient(int client_fd){
         break;
       }
       if (rec > 0) {
-        std::string packet(buffer, rec);
-        std::cout << "Message: " << packet;
-
-        // 1. Готовим пустую строку для ответа клиенту
-        std::string reply;
-
-        // 2. Пытаемся разобрать команду. auto cmd — это std::optional<Command>
-        auto cmd = parseCommand(packet);
-        if (!cmd) {
-          // Команда кривая — не кикаем клиента, просто отвечаем ошибкой
-          reply = "ERR bad command\n";
-        } else {
-          // Команда валидная — достаём её через *cmd, отдаём арене и добавляем '\n'
-          reply = arena_.execute(*cmd) + "\n";
+        in_buffer.append(buffer, static_cast<std::size_t>(rec));
+        if (in_buffer.size() > 4096) {
+          std::cout << "ваши сообщения неправильные: \n";
+          break;
         }
 
-        // 3. Отправляем готовый reply обратно по сети
-        ssize_t sent = send(client_fd, reply.data(), reply.size(), 0);
-        if (sent < 0) {
-          int err = errno;
-          std::cerr << "Send error: " << err << " - " << std::strerror(err) << '\n';
-          break; // Если не смогли отправить — связь мертва, закрываем клиента
+        std::size_t pos = 0;
+        while ((pos = in_buffer.find('\n')) != std::string::npos){
+            std::string line = in_buffer.substr(0, pos);
+            in_buffer.erase(0, pos + 1);
+
+            if (!line.empty() && line.back() == '\r')
+              line.pop_back();
+    
+
+            // 1. Готовим пустую строку для ответа клиенту
+            std::string reply;
+
+            // 2. Пытаемся разобрать команду. auto cmd — это std::optional<Command>
+            auto cmd = parseCommand(line);
+            if (!cmd) {
+              // Команда кривая — не кикаем клиента, просто отвечаем ошибкой
+              reply = "ERR bad command\n";
+            } else {
+              // Команда валидная — достаём её через *cmd, отдаём арене и добавляем '\n'
+              reply = arena_.execute(*cmd) + "\n";
+            } 
+            std::cout << "Message: " << reply;
+          
+
+            // 3. Отправляем готовый reply обратно по сети
+            ssize_t sent = send(client_fd, reply.data(), reply.size(), MSG_NOSIGNAL);
+            if (sent < 0) {
+              int err = errno;
+              std::cerr << "Send error: " << err << " - " << std::strerror(err) << '\n';
+              client_alive = false;
+              break; // Если не смогли отправить — связь мертва, закрываем клиента
+            }
         }
       }
     }
     close(client_fd);
-}
+} 
